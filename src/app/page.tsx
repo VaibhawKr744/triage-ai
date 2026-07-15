@@ -42,6 +42,8 @@ const theme = createTheme({
 });
 
 type ChatMessage = { id: number; role: "user" | "assistant"; text: string };
+// intro: waiting for first symptom description. followup: waiting for the answer to the
+// scenario's clarifying question. done: verdict shown, conversation locked until restart.
 type Phase = "intro" | "followup" | "done";
 
 const greeting = "Hi, I'm your care guide. What symptoms are you experiencing, and when did they begin?";
@@ -62,6 +64,9 @@ export default function Home() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages, thinking, verdict]);
 
+  // Adds the assistant's reply after a short delay, so the chat reads like a real conversation
+  // instead of an instant lookup. Pass either a verdict (ends the conversation) or a scenario
+  // (advances to the follow-up question) — never both.
   function respond(reply: string | null, result: TriageResult | null, scenario: Scenario | null) {
     setThinking(true);
     window.setTimeout(() => {
@@ -83,6 +88,8 @@ export default function Home() {
     setMessages((prev) => [...prev, makeMessage("user", text)]);
     setInput("");
 
+    // Emergency check runs before anything else, in both phases, so a red flag can't be
+    // missed just because the user mentioned it at the "wrong" point in the conversation.
     const emergency = getEmergencyResult(text);
     if (emergency) {
       respond("Your message includes a possible emergency warning sign. Please review this guidance now.", emergency, null);

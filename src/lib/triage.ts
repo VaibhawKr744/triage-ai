@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// This schema is the contract between the triage logic and the UI. It's designed to also be
+// the structured-output shape for the future LLM call, so the UI never needs to change when
+// the rule-based logic below is swapped for a real model.
 export const urgencySchema = z.enum(["low", "medium", "high", "emergency"]);
 export const specialistSchema = z.enum(["ENT specialist", "Dermatologist", "Orthopedist"]);
 
@@ -60,6 +63,8 @@ const scenarios: Record<ScenarioId, Scenario> = {
   },
 };
 
+// Any match here means "seek emergency care" — checked before scenario matching so a red
+// flag mentioned alongside an ordinary symptom (e.g. "sore throat and chest pain") still escalates.
 const emergencyPatterns = [
   /chest (pain|pressure|tightness|tight|squeezing)/,
   /(face droop|facial droop|slurred speech|speech (is )?slurred|one.side weakness|sudden weakness)/,
@@ -81,7 +86,8 @@ export function getEmergencyResult(input: string): TriageResult | null {
 
 const affirmativePattern = /\b(yes|yeah|yep|yup|i do|i am|it is|i can'?t|i cannot|unable)\b/;
 
-// Follow-up questions ask about red-flag symptoms, so an affirmative answer escalates.
+// Every scenario's follow-up question asks about red-flag symptoms (see `scenarios` above),
+// so a "yes"-shaped answer always means escalate, regardless of which scenario is active.
 export function getEscalationResult(followupAnswer: string): TriageResult | null {
   const normalized = followupAnswer.toLowerCase().replace(/\s+/g, " ").trim();
   return affirmativePattern.test(normalized) ? emergencyResult : null;
