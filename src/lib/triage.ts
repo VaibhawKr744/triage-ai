@@ -1,0 +1,105 @@
+import { z } from "zod";
+
+export const urgencySchema = z.enum(["low", "medium", "high", "emergency"]);
+export const specialistSchema = z.enum(["ENT specialist", "Dermatologist", "Orthopedist"]);
+
+export const triageResultSchema = z.object({
+  urgency: urgencySchema,
+  specialist: specialistSchema.nullable(),
+  headline: z.string(),
+  reasoning: z.string(),
+  redFlags: z.array(z.string()),
+  nextAction: z.string(),
+  disclaimer: z.string(),
+});
+
+export type TriageResult = z.infer<typeof triageResultSchema>;
+export type Urgency = z.infer<typeof urgencySchema>;
+export type ScenarioId = "ent" | "skin" | "orthopedics";
+export type Scenario = { id: ScenarioId; question: string; result: TriageResult };
+
+const disclaimer = "This is care-navigation guidance, not a medical diagnosis. If symptoms are severe, worsening, or you feel unsafe, seek urgent medical help.";
+
+const emergencyResult = triageResultSchema.parse({
+  urgency: "emergency",
+  specialist: null,
+  headline: "Seek emergency help now",
+  reasoning: "Your message includes a possible emergency warning sign. This demo cannot assess emergencies safely.",
+  redFlags: ["Severe chest pain or pressure", "Stroke-like signs such as facial drooping, speech trouble, or one-sided weakness", "Severe difficulty breathing, uncontrolled bleeding, unconsciousness, or throat swelling"],
+  nextAction: "Call 112 now in India, or go to the nearest emergency department. Do not drive yourself if you feel faint, severely unwell, or unsafe.",
+  disclaimer,
+});
+
+const scenarios: Record<ScenarioId, Scenario> = {
+  ent: {
+    id: "ent", question: "Do you also have trouble breathing, trouble swallowing fluids, or a rapidly worsening fever?",
+    result: triageResultSchema.parse({
+      urgency: "medium", specialist: "ENT specialist", headline: "Consider an ENT consultation soon",
+      reasoning: "Your symptoms fit the ear, nose, and throat category. A clinician can assess persistent throat, ear, or sinus symptoms in person.",
+      redFlags: ["Trouble breathing or swallowing fluids", "Rapidly worsening symptoms or severe neck swelling", "Confusion, extreme drowsiness, or severe dehydration"],
+      nextAction: "Arrange a clinic or ENT visit within the next day or two, sooner if symptoms are worsening. Call 112 for an emergency warning sign.", disclaimer,
+    }),
+  },
+  skin: {
+    id: "skin", question: "Is the rash spreading quickly, painful, blistering, or affecting your eyes, mouth, or breathing?",
+    result: triageResultSchema.parse({
+      urgency: "low", specialist: "Dermatologist", headline: "A dermatologist may be appropriate",
+      reasoning: "A skin specialist can assess a persistent rash, itching, acne, or other skin changes and advise on the right treatment.",
+      redFlags: ["Rash with breathing difficulty or swelling of the lips, tongue, or throat", "Rapidly spreading, blistering, or very painful rash", "Rash with high fever or severe illness"],
+      nextAction: "Book a dermatology visit if the concern persists or is bothersome. Seek urgent help if any red flag appears.", disclaimer,
+    }),
+  },
+  orthopedics: {
+    id: "orthopedics", question: "Did this begin after a significant injury, or is there weakness, numbness, or inability to bear weight?",
+    result: triageResultSchema.parse({
+      urgency: "medium", specialist: "Orthopedist", headline: "Consider an orthopedics consultation",
+      reasoning: "Joint, bone, back, or movement-related concerns are often best assessed by an orthopedist, especially when persistent or limiting daily activities.",
+      redFlags: ["New weakness, numbness, or loss of bladder or bowel control", "Inability to bear weight after an injury", "A visibly deformed limb, severe swelling, or severe pain after trauma"],
+      nextAction: "Arrange an orthopedics or urgent-care visit soon if pain persists or limits movement. Seek emergency help for a red flag.", disclaimer,
+    }),
+  },
+};
+
+const emergencyPatterns = [
+  /chest (pain|pressure|tightness|tight|squeezing)/,
+  /(face droop|facial droop|slurred speech|speech (is )?slurred|one.side weakness|sudden weakness)/,
+  /(can.?t breathe|cannot breathe|severe (shortness of breath|breathing difficulty)|gasping|choking)/,
+  /(heavy bleeding|bleeding (won.?t|will not|cannot|can.?t) stop|uncontrolled bleeding)/,
+  /(unconscious|passed out|pass out|fainted|fainting)/,
+  /(anaphylaxis|throat (is )?closing|swollen (lips|tongue|throat)|lip swelling|tongue swelling)/,
+];
+const scenarioPatterns: Array<{ id: ScenarioId; pattern: RegExp }> = [
+  { id: "ent", pattern: /(sore throat|throat pain|earache|ear pain|ear infection|sinus|stuffy nose|blocked nose|tonsil|hoarse|voice loss)/ },
+  { id: "skin", pattern: /(rash|itchy|itching|hives|acne|pimple|eczema|skin|dermatitis|red spots)/ },
+  { id: "orthopedics", pattern: /(knee|back pain|backache|shoulder|joint pain|ankle|wrist|sprain|bone|hip pain|neck pain|muscle pain)/ },
+];
+
+export function getEmergencyResult(input: string): TriageResult | null {
+  const normalized = input.toLowerCase().replace(/\s+/g, " ").trim();
+  return emergencyPatterns.some((pattern) => pattern.test(normalized)) ? emergencyResult : null;
+}
+
+const affirmativePattern = /\b(yes|yeah|yep|yup|i do|i am|it is|i can'?t|i cannot|unable)\b/;
+
+// Follow-up questions ask about red-flag symptoms, so an affirmative answer escalates.
+export function getEscalationResult(followupAnswer: string): TriageResult | null {
+  const normalized = followupAnswer.toLowerCase().replace(/\s+/g, " ").trim();
+  return affirmativePattern.test(normalized) ? emergencyResult : null;
+}
+
+export function matchScenario(input: string): Scenario | null {
+  const normalized = input.toLowerCase().replace(/\s+/g, " ").trim();
+  const match = scenarioPatterns.find(({ pattern }) => pattern.test(normalized));
+  return match ? scenarios[match.id] : null;
+}
+
+export function getFallbackResult(): TriageResult {
+  return triageResultSchema.parse({
+    urgency: "medium", specialist: null, headline: "We need more information to guide you safely",
+    reasoning: "This demo currently supports selected ear, nose, throat, skin, joint, back, and limb concerns. It cannot safely assess every symptom pattern.",
+    redFlags: ["Symptoms that are severe, sudden, or rapidly worsening", "Chest pain, stroke-like signs, severe breathing difficulty, severe bleeding, or unconsciousness"],
+    nextAction: "For a new, persistent, or concerning symptom, contact a qualified clinician. Call 112 in India for an emergency.", disclaimer,
+  });
+}
+
+export const examplePrompts = ["I have a sore throat and fever for two days", "I have an itchy rash on my arm", "My knee has been hurting since yesterday", "I have severe chest pressure"];

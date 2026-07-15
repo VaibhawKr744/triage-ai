@@ -1,12 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppBar,
   Avatar,
   Box,
-  Button,
   Chip,
   Container,
   CssBaseline,
@@ -22,7 +21,16 @@ import {
 } from "@mui/material";
 import HealthAndSafetyRoundedIcon from "@mui/icons-material/HealthAndSafetyRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
-import LocalHospitalOutlinedIcon from "@mui/icons-material/LocalHospitalOutlined";
+import VerdictCard from "@/components/VerdictCard";
+import {
+  examplePrompts,
+  getEmergencyResult,
+  getEscalationResult,
+  getFallbackResult,
+  matchScenario,
+  type Scenario,
+  type TriageResult,
+} from "@/lib/triage";
 
 const theme = createTheme({
   palette: {
@@ -33,15 +41,82 @@ const theme = createTheme({
   typography: { fontFamily: "var(--font-geist-sans), Arial, sans-serif" },
 });
 
-export default function Home() {
-  const [message, setMessage] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+type ChatMessage = { id: number; role: "user" | "assistant"; text: string };
+type Phase = "intro" | "followup" | "done";
 
-  function submitMessage() {
-    if (!message.trim()) return;
-    setSubmitted(true);
-    setMessage("");
+const greeting = "Hi, I'm your care guide. What symptoms are you experiencing, and when did they begin?";
+
+let nextId = 1;
+const makeMessage = (role: ChatMessage["role"], text: string): ChatMessage => ({ id: nextId++, role, text });
+
+export default function Home() {
+  const [messages, setMessages] = useState<ChatMessage[]>([makeMessage("assistant", greeting)]);
+  const [input, setInput] = useState("");
+  const [phase, setPhase] = useState<Phase>("intro");
+  const [pendingScenario, setPendingScenario] = useState<Scenario | null>(null);
+  const [verdict, setVerdict] = useState<TriageResult | null>(null);
+  const [thinking, setThinking] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [messages, thinking, verdict]);
+
+  function respond(reply: string | null, result: TriageResult | null, scenario: Scenario | null) {
+    setThinking(true);
+    window.setTimeout(() => {
+      setThinking(false);
+      if (reply) setMessages((prev) => [...prev, makeMessage("assistant", reply)]);
+      if (result) {
+        setVerdict(result);
+        setPhase("done");
+      } else if (scenario) {
+        setPendingScenario(scenario);
+        setPhase("followup");
+      }
+    }, 700);
   }
+
+  function handleSend() {
+    const text = input.trim();
+    if (!text || thinking || phase === "done") return;
+    setMessages((prev) => [...prev, makeMessage("user", text)]);
+    setInput("");
+
+    const emergency = getEmergencyResult(text);
+    if (emergency) {
+      respond("Your message includes a possible emergency warning sign. Please review this guidance now.", emergency, null);
+      return;
+    }
+
+    if (phase === "intro") {
+      const scenario = matchScenario(text);
+      if (scenario) {
+        respond(`Thanks — one quick question to guide you safely. ${scenario.question}`, null, scenario);
+      } else {
+        respond("Thanks for sharing that. Here's the safest guidance I can give for this demo.", getFallbackResult(), null);
+      }
+      return;
+    }
+
+    // followup phase: an affirmative answer to a red-flag question escalates
+    const escalation = getEscalationResult(text);
+    if (escalation) {
+      respond("That answer suggests a warning sign that needs urgent attention.", escalation, null);
+    } else if (pendingScenario) {
+      respond("Good — that makes an emergency less likely. Here's my guidance.", pendingScenario.result, null);
+    }
+  }
+
+  function handleRestart() {
+    setMessages([makeMessage("assistant", greeting)]);
+    setPhase("intro");
+    setPendingScenario(null);
+    setVerdict(null);
+    setInput("");
+  }
+
+  const inputDisabled = thinking || phase === "done";
 
   return (
     <ThemeProvider theme={theme}>
@@ -55,47 +130,64 @@ export default function Home() {
           </Toolbar>
         </AppBar>
 
-        <Container maxWidth="md" sx={{ py: { xs: 4, md: 7 } }}>
+        <Container maxWidth="md" sx={{ py: { xs: 3, md: 5 } }}>
           <Stack spacing={3}>
             <Box sx={{ textAlign: "center" }}>
-              <Typography variant="h3" sx={{ fontWeight: 750, fontSize: { xs: "2.2rem", md: "3rem" } }}>Find the right care, sooner.</Typography>
-              <Typography color="text.secondary" sx={{ mt: 1.25, maxWidth: 600, mx: "auto" }}>Describe what you&apos;re experiencing. We&apos;ll help you decide how urgently to seek care and what kind of doctor may be appropriate.</Typography>
+              <Typography variant="h3" sx={{ fontWeight: 750, fontSize: { xs: "2rem", md: "2.6rem" } }}>Find the right care, sooner.</Typography>
+              <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 600, mx: "auto" }}>Describe what you&apos;re experiencing. We&apos;ll help you decide how urgently to seek care and what kind of doctor may be appropriate.</Typography>
             </Box>
 
-            <Alert severity="info" variant="outlined">TriageAI provides care-navigation guidance, not a medical diagnosis. If you believe this is an emergency, contact local emergency services now.</Alert>
+            <Alert severity="info" variant="outlined">TriageAI provides care-navigation guidance, not a medical diagnosis. If you believe this is an emergency, call 112 now.</Alert>
 
             <Paper elevation={0} sx={{ border: "1px solid #e2e9f1", overflow: "hidden" }}>
-              <Box sx={{ p: { xs: 2, sm: 3 }, minHeight: 280 }}>
-                <Stack direction="row" spacing={1.25} sx={{ alignItems: "flex-start" }}>
-                  <Avatar sx={{ bgcolor: "#e9f2ff", color: "primary.main" }}><HealthAndSafetyRoundedIcon /></Avatar>
-                  <Paper variant="outlined" sx={{ p: 1.75, borderColor: "#dce8f6", bgcolor: "#f8fbff", maxWidth: "82%" }}>
-                    <Typography sx={{ fontWeight: 650 }}>Hi, I&apos;m your care guide.</Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>What symptoms are you experiencing, and when did they begin?</Typography>
-                  </Paper>
+              <Box sx={{ p: { xs: 2, sm: 3 }, minHeight: 280, maxHeight: 420, overflowY: "auto" }}>
+                <Stack spacing={2}>
+                  {messages.map((message) => (
+                    <Stack key={message.id} direction="row" spacing={1.25} sx={{ alignItems: "flex-start", justifyContent: message.role === "user" ? "flex-end" : "flex-start" }}>
+                      {message.role === "assistant" && <Avatar sx={{ bgcolor: "#e9f2ff", color: "primary.main", width: 34, height: 34 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>}
+                      <Paper
+                        variant={message.role === "assistant" ? "outlined" : "elevation"}
+                        elevation={0}
+                        sx={message.role === "assistant"
+                          ? { p: 1.5, borderColor: "#dce8f6", bgcolor: "#f8fbff", maxWidth: "82%" }
+                          : { p: 1.5, bgcolor: "primary.main", color: "primary.contrastText", maxWidth: "82%" }}
+                      >
+                        <Typography variant="body2">{message.text}</Typography>
+                      </Paper>
+                    </Stack>
+                  ))}
+                  {thinking && (
+                    <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
+                      <Avatar sx={{ bgcolor: "#e9f2ff", color: "primary.main", width: 34, height: 34 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>
+                      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>Thinking…</Typography>
+                    </Stack>
+                  )}
+                  {verdict && <VerdictCard result={verdict} onRestart={handleRestart} />}
+                  <div ref={bottomRef} />
                 </Stack>
-                {submitted && (
-                  <Stack direction="row" spacing={1.25} sx={{ mt: 2.5, justifyContent: "flex-end" }}>
-                    <Paper sx={{ p: 1.75, bgcolor: "primary.main", color: "primary.contrastText", maxWidth: "82%" }}>
-                      <Typography variant="body2">Thanks — I&apos;ve noted that. I&apos;ll ask a couple of focused follow-up questions next.</Typography>
-                    </Paper>
-                  </Stack>
-                )}
               </Box>
               <Divider />
+              {phase === "intro" && messages.length === 1 && (
+                <Box sx={{ px: 1.5, pt: 1.5, display: "flex", gap: 1, flexWrap: "wrap" }}>
+                  {examplePrompts.map((prompt) => (
+                    <Chip key={prompt} label={prompt} size="small" variant="outlined" onClick={() => setInput(prompt)} sx={{ cursor: "pointer" }} />
+                  ))}
+                </Box>
+              )}
               <Box sx={{ p: 1.5, display: "flex", gap: 1, alignItems: "center" }}>
-                <TextField fullWidth placeholder="Example: I&apos;ve had a sore throat and fever for two days..." value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") submitMessage(); }} />
-                <IconButton aria-label="Send symptoms" color="primary" onClick={submitMessage} disabled={!message.trim()}><SendRoundedIcon /></IconButton>
+                <TextField
+                  fullWidth
+                  placeholder={phase === "done" ? "Use “Start over” above to check another symptom" : "Example: I've had a sore throat and fever for two days..."}
+                  value={input}
+                  disabled={inputDisabled}
+                  onChange={(event) => setInput(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") handleSend(); }}
+                />
+                <IconButton aria-label="Send symptoms" color="primary" onClick={handleSend} disabled={inputDisabled || !input.trim()}><SendRoundedIcon /></IconButton>
               </Box>
             </Paper>
 
-            <Paper variant="outlined" sx={{ p: 2.25, bgcolor: "#fff" }}>
-              <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
-                <LocalHospitalOutlinedIcon color="primary" />
-                <Box><Typography sx={{ fontWeight: 700 }}>What TriageAI can help with</Typography><Typography variant="body2" color="text.secondary">Urgency guidance, likely specialist type, and nearby-care suggestions.</Typography></Box>
-              </Stack>
-            </Paper>
-
-            <Box sx={{ textAlign: "center" }}><Button variant="text" size="small">Your privacy matters — don&apos;t enter personally identifying details.</Button></Box>
+            <Typography variant="caption" color="text.secondary" sx={{ textAlign: "center" }}>Your privacy matters — don&apos;t enter personally identifying details.</Typography>
           </Stack>
         </Container>
       </Box>
