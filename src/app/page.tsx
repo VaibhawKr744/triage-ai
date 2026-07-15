@@ -22,15 +22,7 @@ import {
 import HealthAndSafetyRoundedIcon from "@mui/icons-material/HealthAndSafetyRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import VerdictCard from "@/components/VerdictCard";
-import {
-  examplePrompts,
-  getEmergencyResult,
-  getEscalationResult,
-  getFallbackResult,
-  matchScenario,
-  type Scenario,
-  type TriageResult,
-} from "@/lib/triage";
+import { examplePrompts, getEmergencyResult, type ChatTurn, type TriageResult } from "@/lib/triage";
 
 const theme = createTheme({
   palette: {
@@ -42,9 +34,6 @@ const theme = createTheme({
 });
 
 type ChatMessage = { id: number; role: "user" | "assistant"; text: string };
-// intro: waiting for first symptom description. followup: waiting for the answer to the
-// scenario's clarifying question. done: verdict shown, conversation locked until restart.
-type Phase = "intro" | "followup" | "done";
 
 const greeting = "Hi, I'm your care guide. What symptoms are you experiencing, and when did they begin?";
 
@@ -54,8 +43,6 @@ const makeMessage = (role: ChatMessage["role"], text: string): ChatMessage => ({
 export default function Home() {
   const [messages, setMessages] = useState<ChatMessage[]>([makeMessage("assistant", greeting)]);
   const [input, setInput] = useState("");
-  const [phase, setPhase] = useState<Phase>("intro");
-  const [pendingScenario, setPendingScenario] = useState<Scenario | null>(null);
   const [verdict, setVerdict] = useState<TriageResult | null>(null);
   const [thinking, setThinking] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -64,66 +51,63 @@ export default function Home() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages, thinking, verdict]);
 
-  // Adds the assistant's reply after a short delay, so the chat reads like a real conversation
-  // instead of an instant lookup. Pass either a verdict (ends the conversation) or a scenario
-  // (advances to the follow-up question) — never both.
-  function respond(reply: string | null, result: TriageResult | null, scenario: Scenario | null) {
+  // Sends the full conversation to the LLM and interprets its structured response: either
+  // another clarifying question (done: false) or the final verdict (done: true).
+  async function askTriageApi(history: ChatMessage[]) {
     setThinking(true);
-    window.setTimeout(() => {
-      setThinking(false);
-      if (reply) setMessages((prev) => [...prev, makeMessage("assistant", reply)]);
-      if (result) {
-        setVerdict(result);
-        setPhase("done");
-      } else if (scenario) {
-        setPendingScenario(scenario);
-        setPhase("followup");
+    try {
+      const conversation: ChatTurn[] = history.map(({ role, text }) => ({ role, text }));
+      const res = await fetch("/api/triage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversation }),
+      });
+      if (!res.ok) {
+        const errorBody = await res.json().catch(() => null);
+        console.error("[triage] API error", res.status, errorBody);
+        throw new Error(`Request failed with ${res.status}`);
       }
-    }, 700);
+      const result: TriageResult = await res.json();
+      console.log("[triage] verdict received", result);
+
+      if (result.done) {
+        setVerdict(result);
+      } else {
+        setMessages((prev) => [...prev, makeMessage("assistant", result.headline)]);
+      }
+    } catch (error) {
+      console.error("[triage] request failed", error);
+      setMessages((prev) => [...prev, makeMessage("assistant", "Sorry, something went wrong reaching the triage model. Please try again.")]);
+    } finally {
+      setThinking(false);
+    }
   }
 
   function handleSend() {
     const text = input.trim();
-    if (!text || thinking || phase === "done") return;
-    setMessages((prev) => [...prev, makeMessage("user", text)]);
+    if (!text || thinking || verdict) return;
+    const nextMessages = [...messages, makeMessage("user", text)];
+    setMessages(nextMessages);
     setInput("");
 
-    // Emergency check runs before anything else, in both phases, so a red flag can't be
-    // missed just because the user mentioned it at the "wrong" point in the conversation.
+    // Free, instant local check before paying for an LLM call — a clear red-flag keyword
+    // escalates immediately regardless of what the model would have said.
     const emergency = getEmergencyResult(text);
     if (emergency) {
-      respond("Your message includes a possible emergency warning sign. Please review this guidance now.", emergency, null);
+      setVerdict(emergency);
       return;
     }
 
-    if (phase === "intro") {
-      const scenario = matchScenario(text);
-      if (scenario) {
-        respond(`Thanks — one quick question to guide you safely. ${scenario.question}`, null, scenario);
-      } else {
-        respond("Thanks for sharing that. Here's the safest guidance I can give for this demo.", getFallbackResult(), null);
-      }
-      return;
-    }
-
-    // followup phase: an affirmative answer to a red-flag question escalates
-    const escalation = getEscalationResult(text);
-    if (escalation) {
-      respond("That answer suggests a warning sign that needs urgent attention.", escalation, null);
-    } else if (pendingScenario) {
-      respond("Good — that makes an emergency less likely. Here's my guidance.", pendingScenario.result, null);
-    }
+    void askTriageApi(nextMessages);
   }
 
   function handleRestart() {
     setMessages([makeMessage("assistant", greeting)]);
-    setPhase("intro");
-    setPendingScenario(null);
     setVerdict(null);
     setInput("");
   }
 
-  const inputDisabled = thinking || phase === "done";
+  const inputDisabled = thinking || Boolean(verdict);
 
   return (
     <ThemeProvider theme={theme}>
@@ -174,7 +158,7 @@ export default function Home() {
                 </Stack>
               </Box>
               <Divider />
-              {phase === "intro" && messages.length === 1 && (
+              {messages.length === 1 && (
                 <Box sx={{ px: 1.5, pt: 1.5, display: "flex", gap: 1, flexWrap: "wrap" }}>
                   {examplePrompts.map((prompt) => (
                     <Chip key={prompt} label={prompt} size="small" variant="outlined" onClick={() => setInput(prompt)} sx={{ cursor: "pointer" }} />
@@ -184,7 +168,7 @@ export default function Home() {
               <Box sx={{ p: 1.5, display: "flex", gap: 1, alignItems: "center" }}>
                 <TextField
                   fullWidth
-                  placeholder={phase === "done" ? "Use “Start over” above to check another symptom" : "Example: I've had a sore throat and fever for two days..."}
+                  placeholder={verdict ? "Use “Start over” above to check another symptom" : "Example: I've had a sore throat and fever for two days..."}
                   value={input}
                   disabled={inputDisabled}
                   onChange={(event) => setInput(event.target.value)}
