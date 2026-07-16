@@ -31,6 +31,19 @@ export const chatRoleSchema = z.enum(["user", "assistant"]);
 export const chatTurnSchema = z.object({ role: chatRoleSchema, text: z.string() });
 export type ChatTurn = z.infer<typeof chatTurnSchema>;
 
+// One nearby doctor/clinic result, shared between /api/doctors and the UI. Mirrors just the
+// fields the UI needs from a Google Places result — not the full Places response shape.
+export const doctorSchema = z.object({
+  placeId: z.string(),
+  name: z.string(),
+  address: z.string(),
+  rating: z.number().nullable(),
+  userRatingCount: z.number().nullable(),
+  isOpenNow: z.boolean().nullable(),
+  mapsUrl: z.string(),
+});
+export type Doctor = z.infer<typeof doctorSchema>;
+
 const disclaimer = "This is care-navigation guidance, not a medical diagnosis. If symptoms are severe, worsening, or you feel unsafe, seek urgent medical help.";
 
 const emergencyResult = triageResultSchema.parse({
