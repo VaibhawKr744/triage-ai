@@ -45,11 +45,9 @@ export default function VerdictCard({ result, onRestart }: Props) {
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Recommended next step</Typography>
           <Typography variant="body2">{result.nextAction}</Typography>
         </Alert>
-        {!isEmergency && result.specialist && (
-          <Box sx={{ mt: 2 }}>
-            <DoctorList specialist={result.specialist} />
-          </Box>
-        )}
+        <Box sx={{ mt: 2 }}>
+          <DoctorList specialist={isEmergency ? "Emergency room / hospital" : (result.specialist ?? "General physician")} />
+        </Box>
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mt: 2 }}>
           <Button variant="outlined" startIcon={<ReplayRoundedIcon />} onClick={onRestart}>Start over</Button>
         </Stack>
