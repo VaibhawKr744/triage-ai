@@ -31,6 +31,12 @@ export const chatRoleSchema = z.enum(["user", "assistant"]);
 export const chatTurnSchema = z.object({ role: chatRoleSchema, text: z.string() });
 export type ChatTurn = z.infer<typeof chatTurnSchema>;
 
+// Prefix the client puts on an assistant turn that was a final verdict, so a later correction
+// (the user replies again after "done: true") can be recognized as starting a new question-count
+// round, without losing the verdict as context for the model. Never shown to the user as-is —
+// the client renders these turns via VerdictCard instead of plain chat bubbles.
+export const VERDICT_MARKER = "[[VERDICT]]";
+
 // One nearby doctor/clinic result, shared between /api/doctors and the UI. Mirrors just the
 // fields the UI needs from a Google Places result — not the full Places response shape.
 export const doctorSchema = z.object({
@@ -155,4 +161,5 @@ Rules:
   - While still gathering information, set "done" to false and put your acknowledgment plus your next question in "headline" (keep it to 1-2 short sentences, conversational, not clinical). Still fill "urgency" with your best current estimate and "specialist" with your best current guess (or null).
   - Once ready, set "done" to true and give your final verdict: "headline" is a short verdict summary (not a question), "reasoning" explains it briefly, "redFlags" lists warning signs to watch for, "nextAction" is the concrete next step.
 - Ground every answer only in what the user told you. Never invent symptoms.
+- A prior assistant message starting with ${VERDICT_MARKER} was your own earlier final verdict. If the user replies again after that, they are correcting or adding to what they told you — re-open the assessment, taking the correction into account. Don't ignore or contradict the correction; treat it as more reliable than your earlier guess. You may ask further clarifying questions if the correction changes the picture, following the same minimum/maximum question rules for this new round.
 - Always include the disclaimer: "${disclaimer}"`;

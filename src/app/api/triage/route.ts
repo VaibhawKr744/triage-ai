@@ -1,7 +1,7 @@
 import Groq from "groq-sdk";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { chatTurnSchema, triageResultSchema, MIN_FOLLOWUP_QUESTIONS, MAX_FOLLOWUP_QUESTIONS, TRIAGE_SYSTEM_PROMPT } from "@/lib/triage";
+import { chatTurnSchema, triageResultSchema, MIN_FOLLOWUP_QUESTIONS, MAX_FOLLOWUP_QUESTIONS, TRIAGE_SYSTEM_PROMPT, VERDICT_MARKER } from "@/lib/triage";
 
 const requestSchema = z.object({ conversation: z.array(chatTurnSchema).min(1) });
 
@@ -21,9 +21,12 @@ export async function POST(request: Request) {
   const { conversation } = body.data;
   console.log(`[triage] request received, ${conversation.length} turn(s)`);
 
-  // Each assistant turn so far is a question already asked. Hard bounds enforced here in
-  // code — never rely on the model alone to honor the min/max instructions in the prompt.
-  const questionsAsked = conversation.filter((turn) => turn.role === "assistant").length;
+  // Count assistant turns only within the current round — a round starts fresh after the
+  // most recent verdict, so a post-verdict correction gets its own min/max question budget
+  // instead of inheriting the previous round's count.
+  const lastVerdictIndex = conversation.findLastIndex((turn) => turn.role === "assistant" && turn.text.startsWith(VERDICT_MARKER));
+  const currentRound = conversation.slice(lastVerdictIndex + 1);
+  const questionsAsked = currentRound.filter((turn) => turn.role === "assistant").length;
   const mustKeepAsking = questionsAsked < MIN_FOLLOWUP_QUESTIONS;
   const mustFinish = questionsAsked >= MAX_FOLLOWUP_QUESTIONS;
 
@@ -34,7 +37,7 @@ export async function POST(request: Request) {
     const reminder = mustFinish
       ? `You have reached the maximum of ${MAX_FOLLOWUP_QUESTIONS} questions. Set "done" to true now and give your best final verdict based on everything gathered so far — do not ask another question.`
       : forceKeepAsking
-        ? `You have only asked ${questionsAsked} question(s) so far, which is below the required minimum of ${MIN_FOLLOWUP_QUESTIONS}. You MUST set "done" to false and ask another clarifying question now — do not give a final verdict yet, even for an apparent emergency.`
+        ? `STOP. You just tried to set "done": true, but you have only asked ${questionsAsked} question(s) in this round, and the minimum is ${MIN_FOLLOWUP_QUESTIONS}. This is a hard requirement with no exceptions — it applies even if the situation seems urgent or severe. Discard your previous answer. Your response now MUST have "done": false, and "headline" MUST contain a genuine clarifying question (not a verdict, not a restatement of urgency). Ask about something you don't yet know that would change your assessment.`
         : null;
 
     const response = await groq.chat.completions.create({

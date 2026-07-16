@@ -22,7 +22,7 @@ import {
 import HealthAndSafetyRoundedIcon from "@mui/icons-material/HealthAndSafetyRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import VerdictCard from "@/components/VerdictCard";
-import { examplePrompts, getEmergencyResult, type ChatTurn, type TriageResult } from "@/lib/triage";
+import { examplePrompts, getEmergencyResult, VERDICT_MARKER, type ChatTurn, type TriageResult } from "@/lib/triage";
 
 const theme = createTheme({
   palette: {
@@ -33,26 +33,35 @@ const theme = createTheme({
   typography: { fontFamily: "var(--font-geist-sans), Arial, sans-serif" },
 });
 
-type ChatMessage = { id: number; role: "user" | "assistant"; text: string };
+// A verdict is stored in `messages` as a plain assistant turn (prefixed with VERDICT_MARKER)
+// so it's part of the history sent back to the LLM — this lets the user keep chatting after
+// a verdict (e.g. "actually the pain is worse than I said") instead of being locked out.
+type ChatMessage = { id: number; role: "user" | "assistant"; text: string; verdict?: TriageResult };
 
 const greeting = "Hi, I'm your care guide. What symptoms are you experiencing, and when did they begin?";
 
 let nextId = 1;
 const makeMessage = (role: ChatMessage["role"], text: string): ChatMessage => ({ id: nextId++, role, text });
+const makeVerdictMessage = (result: TriageResult): ChatMessage => ({
+  id: nextId++,
+  role: "assistant",
+  text: `${VERDICT_MARKER} ${result.headline}`,
+  verdict: result,
+});
 
 export default function Home() {
   const [messages, setMessages] = useState<ChatMessage[]>([makeMessage("assistant", greeting)]);
   const [input, setInput] = useState("");
-  const [verdict, setVerdict] = useState<TriageResult | null>(null);
   const [thinking, setThinking] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [messages, thinking, verdict]);
+  }, [messages, thinking]);
 
   // Sends the full conversation to the LLM and interprets its structured response: either
-  // another clarifying question (done: false) or the final verdict (done: true).
+  // another clarifying question (done: false) or a verdict (done: true) — which may be a
+  // fresh verdict or a corrected one, if the user replied again after an earlier verdict.
   async function askTriageApi(history: ChatMessage[]) {
     setThinking(true);
     try {
@@ -70,11 +79,7 @@ export default function Home() {
       const result: TriageResult = await res.json();
       console.log("[triage] verdict received", result);
 
-      if (result.done) {
-        setVerdict(result);
-      } else {
-        setMessages((prev) => [...prev, makeMessage("assistant", result.headline)]);
-      }
+      setMessages((prev) => [...prev, result.done ? makeVerdictMessage(result) : makeMessage("assistant", result.headline)]);
     } catch (error) {
       console.error("[triage] request failed", error);
       setMessages((prev) => [...prev, makeMessage("assistant", "Sorry, something went wrong reaching the triage model. Please try again.")]);
@@ -85,7 +90,7 @@ export default function Home() {
 
   function handleSend() {
     const text = input.trim();
-    if (!text || thinking || verdict) return;
+    if (!text || thinking) return;
     const nextMessages = [...messages, makeMessage("user", text)];
     setMessages(nextMessages);
     setInput("");
@@ -94,7 +99,7 @@ export default function Home() {
     // escalates immediately regardless of what the model would have said.
     const emergency = getEmergencyResult(text);
     if (emergency) {
-      setVerdict(emergency);
+      setMessages((prev) => [...prev, makeVerdictMessage(emergency)]);
       return;
     }
 
@@ -103,11 +108,11 @@ export default function Home() {
 
   function handleRestart() {
     setMessages([makeMessage("assistant", greeting)]);
-    setVerdict(null);
     setInput("");
   }
 
-  const inputDisabled = thinking || Boolean(verdict);
+  const inputDisabled = thinking;
+  const hasVerdict = messages.some((message) => message.verdict);
 
   return (
     <ThemeProvider theme={theme}>
@@ -133,27 +138,30 @@ export default function Home() {
             <Paper elevation={0} sx={{ border: "1px solid #e2e9f1", overflow: "hidden" }}>
               <Box sx={{ p: { xs: 2, sm: 3 }, minHeight: 280, maxHeight: 420, overflowY: "auto" }}>
                 <Stack spacing={2}>
-                  {messages.map((message) => (
-                    <Stack key={message.id} direction="row" spacing={1.25} sx={{ alignItems: "flex-start", justifyContent: message.role === "user" ? "flex-end" : "flex-start" }}>
-                      {message.role === "assistant" && <Avatar sx={{ bgcolor: "#e9f2ff", color: "primary.main", width: 34, height: 34 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>}
-                      <Paper
-                        variant={message.role === "assistant" ? "outlined" : "elevation"}
-                        elevation={0}
-                        sx={message.role === "assistant"
-                          ? { p: 1.5, borderColor: "#dce8f6", bgcolor: "#f8fbff", maxWidth: "82%" }
-                          : { p: 1.5, bgcolor: "primary.main", color: "primary.contrastText", maxWidth: "82%" }}
-                      >
-                        <Typography variant="body2">{message.text}</Typography>
-                      </Paper>
-                    </Stack>
-                  ))}
+                  {messages.map((message) =>
+                    message.verdict ? (
+                      <VerdictCard key={message.id} result={message.verdict} onRestart={handleRestart} />
+                    ) : (
+                      <Stack key={message.id} direction="row" spacing={1.25} sx={{ alignItems: "flex-start", justifyContent: message.role === "user" ? "flex-end" : "flex-start" }}>
+                        {message.role === "assistant" && <Avatar sx={{ bgcolor: "#e9f2ff", color: "primary.main", width: 34, height: 34 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>}
+                        <Paper
+                          variant={message.role === "assistant" ? "outlined" : "elevation"}
+                          elevation={0}
+                          sx={message.role === "assistant"
+                            ? { p: 1.5, borderColor: "#dce8f6", bgcolor: "#f8fbff", maxWidth: "82%" }
+                            : { p: 1.5, bgcolor: "primary.main", color: "primary.contrastText", maxWidth: "82%" }}
+                        >
+                          <Typography variant="body2">{message.text}</Typography>
+                        </Paper>
+                      </Stack>
+                    ),
+                  )}
                   {thinking && (
                     <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
                       <Avatar sx={{ bgcolor: "#e9f2ff", color: "primary.main", width: 34, height: 34 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>
                       <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>Thinking…</Typography>
                     </Stack>
                   )}
-                  {verdict && <VerdictCard result={verdict} onRestart={handleRestart} />}
                   <div ref={bottomRef} />
                 </Stack>
               </Box>
@@ -168,7 +176,7 @@ export default function Home() {
               <Box sx={{ p: 1.5, display: "flex", gap: 1, alignItems: "center" }}>
                 <TextField
                   fullWidth
-                  placeholder={verdict ? "Use “Start over” above to check another symptom" : "Example: I've had a sore throat and fever for two days..."}
+                  placeholder={hasVerdict ? "Something missing or not quite right? Add more detail here…" : "Example: I've had a sore throat and fever for two days..."}
                   value={input}
                   disabled={inputDisabled}
                   onChange={(event) => setInput(event.target.value)}
