@@ -1,9 +1,10 @@
 "use client";
 
-import { Alert, Box, Button, Chip, Divider, List, ListItem, ListItemIcon, ListItemText, Paper, Stack, Typography } from "@mui/material";
+import { Alert, Box, Chip, Divider, List, ListItem, ListItemIcon, ListItemText, Paper, Stack, Typography, Button } from "@mui/material";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import LocalHospitalOutlinedIcon from "@mui/icons-material/LocalHospitalOutlined";
 import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
+import DoctorList from "@/components/DoctorList";
 import type { TriageResult, Urgency } from "@/lib/triage";
 
 const urgencyStyles: Record<Urgency, { label: string; color: string; bgcolor: string; border: string }> = {
@@ -44,12 +45,12 @@ export default function VerdictCard({ result, onRestart }: Props) {
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Recommended next step</Typography>
           <Typography variant="body2">{result.nextAction}</Typography>
         </Alert>
+        {!isEmergency && result.specialist && (
+          <Box sx={{ mt: 2 }}>
+            <DoctorList specialist={result.specialist} />
+          </Box>
+        )}
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mt: 2 }}>
-          {!isEmergency && result.specialist && (
-            <Button variant="contained" startIcon={<LocalHospitalOutlinedIcon />} disabled>
-              Find a {result.specialist.toLowerCase()} nearby (coming soon)
-            </Button>
-          )}
           <Button variant="outlined" startIcon={<ReplayRoundedIcon />} onClick={onRestart}>Start over</Button>
         </Stack>
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 2 }}>{result.disclaimer}</Typography>
