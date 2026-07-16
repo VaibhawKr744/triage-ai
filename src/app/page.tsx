@@ -10,6 +10,7 @@ import {
   Container,
   CssBaseline,
   Divider,
+  Fade,
   IconButton,
   Paper,
   Stack,
@@ -22,6 +23,7 @@ import {
 import HealthAndSafetyRoundedIcon from "@mui/icons-material/HealthAndSafetyRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import VerdictCard from "@/components/VerdictCard";
+import VoiceInputButton from "@/components/VoiceInputButton";
 import { examplePrompts, getEmergencyResult, VERDICT_MARKER, type ChatTurn, type TriageResult } from "@/lib/triage";
 
 const theme = createTheme({
@@ -59,30 +61,76 @@ export default function Home() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages, thinking]);
 
-  // Sends the full conversation to the LLM and interprets its structured response: either
-  // another clarifying question (done: false) or a verdict (done: true) — which may be a
-  // fresh verdict or a corrected one, if the user replied again after an earlier verdict.
+  // Streams the model's plain-text reply token-by-token into a live message bubble (call 1,
+  // /api/triage-stream), then once the full reply is in, sends it to /api/triage-structure
+  // (call 2) to classify it into the structured TriageResult — replacing the streamed bubble
+  // with a VerdictCard if it was a final verdict, or leaving it as a question otherwise.
   async function askTriageApi(history: ChatMessage[]) {
     setThinking(true);
+    const streamingId = nextId++;
+    setMessages((prev) => [...prev, { id: streamingId, role: "assistant", text: "" }]);
+
     try {
       const conversation: ChatTurn[] = history.map(({ role, text }) => ({ role, text }));
-      const res = await fetch("/api/triage", {
+      const res = await fetch("/api/triage-stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ conversation }),
       });
-      if (!res.ok) {
-        const errorBody = await res.json().catch(() => null);
-        console.error("[triage] API error", res.status, errorBody);
-        throw new Error(`Request failed with ${res.status}`);
+      if (!res.ok || !res.body) throw new Error(`Stream request failed with ${res.status}`);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let fullReply = "";
+
+      while (true) {
+        const { value, done: streamDone } = await reader.read();
+        if (streamDone) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const events = buffer.split("\n\n");
+        buffer = events.pop() ?? "";
+        for (const event of events) {
+          const line = event.trim();
+          if (!line.startsWith("data: ")) continue;
+          const payload = JSON.parse(line.slice(6));
+          if (payload.error) throw new Error(payload.error);
+          if (payload.delta) {
+            fullReply += payload.delta;
+            const snapshot = fullReply;
+            setMessages((prev) => prev.map((m) => (m.id === streamingId ? { ...m, text: snapshot } : m)));
+          }
+        }
       }
-      const result: TriageResult = await res.json();
+
+      if (!fullReply.trim()) throw new Error("Empty streamed reply");
+
+      // Streaming is done, but the structured classification (call 2) still takes a beat —
+      // keep the "thinking" indicator on so the UI doesn't look idle in between.
+      const structureRes = await fetch("/api/triage-structure", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversation, reply: fullReply }),
+      });
+      if (!structureRes.ok) {
+        const errorBody = await structureRes.json().catch(() => null);
+        console.error("[triage-structure] API error", structureRes.status, errorBody);
+        throw new Error(`Structure request failed with ${structureRes.status}`);
+      }
+      const result: TriageResult = await structureRes.json();
       console.log("[triage] verdict received", result);
 
-      setMessages((prev) => [...prev, result.done ? makeVerdictMessage(result) : makeMessage("assistant", result.headline)]);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === streamingId ? (result.done ? { ...makeVerdictMessage(result), id: streamingId } : { ...m, text: fullReply }) : m)),
+      );
     } catch (error) {
       console.error("[triage] request failed", error);
-      setMessages((prev) => [...prev, makeMessage("assistant", "Sorry, something went wrong reaching the triage model. Please try again.")]);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === streamingId ? { ...m, text: "Sorry, something went wrong reaching the triage model. Please try again." } : m,
+        ),
+      );
     } finally {
       setThinking(false);
     }
@@ -138,30 +186,32 @@ export default function Home() {
             <Paper elevation={0} sx={{ border: "1px solid #e2e9f1", overflow: "hidden" }}>
               <Box sx={{ p: { xs: 2, sm: 3 }, minHeight: 280, maxHeight: 420, overflowY: "auto" }}>
                 <Stack spacing={2}>
-                  {messages.map((message) =>
-                    message.verdict ? (
-                      <VerdictCard key={message.id} result={message.verdict} onRestart={handleRestart} />
-                    ) : (
-                      <Stack key={message.id} direction="row" spacing={1.25} sx={{ alignItems: "flex-start", justifyContent: message.role === "user" ? "flex-end" : "flex-start" }}>
-                        {message.role === "assistant" && <Avatar sx={{ bgcolor: "#e9f2ff", color: "primary.main", width: 34, height: 34 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>}
-                        <Paper
-                          variant={message.role === "assistant" ? "outlined" : "elevation"}
-                          elevation={0}
-                          sx={message.role === "assistant"
-                            ? { p: 1.5, borderColor: "#dce8f6", bgcolor: "#f8fbff", maxWidth: "82%" }
-                            : { p: 1.5, bgcolor: "primary.main", color: "primary.contrastText", maxWidth: "82%" }}
-                        >
-                          <Typography variant="body2">{message.text}</Typography>
-                        </Paper>
-                      </Stack>
-                    ),
-                  )}
-                  {thinking && (
-                    <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
-                      <Avatar sx={{ bgcolor: "#e9f2ff", color: "primary.main", width: 34, height: 34 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>
-                      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>Thinking…</Typography>
-                    </Stack>
-                  )}
+                  {messages.map((message) => (
+                    <Fade key={`${message.id}-${message.verdict ? "verdict" : "text"}`} in timeout={450}>
+                      <div>
+                        {message.verdict ? (
+                          <VerdictCard result={message.verdict} onRestart={handleRestart} />
+                        ) : (
+                          <Stack direction="row" spacing={1.25} sx={{ alignItems: "flex-start", justifyContent: message.role === "user" ? "flex-end" : "flex-start" }}>
+                            {message.role === "assistant" && <Avatar sx={{ bgcolor: "#e9f2ff", color: "primary.main", width: 34, height: 34 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>}
+                            <Paper
+                              variant={message.role === "assistant" ? "outlined" : "elevation"}
+                              elevation={0}
+                              sx={message.role === "assistant"
+                                ? { p: 1.5, borderColor: "#dce8f6", bgcolor: "#f8fbff", maxWidth: "82%" }
+                                : { p: 1.5, bgcolor: "primary.main", color: "primary.contrastText", maxWidth: "82%" }}
+                            >
+                              {message.text ? (
+                                <Typography variant="body2">{message.text}</Typography>
+                              ) : (
+                                <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>Thinking…</Typography>
+                              )}
+                            </Paper>
+                          </Stack>
+                        )}
+                      </div>
+                    </Fade>
+                  ))}
                   <div ref={bottomRef} />
                 </Stack>
               </Box>
@@ -182,6 +232,7 @@ export default function Home() {
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => { if (event.key === "Enter") handleSend(); }}
                 />
+                <VoiceInputButton disabled={inputDisabled} onTranscript={(text) => setInput((prev) => (prev ? `${prev} ${text}` : text))} />
                 <IconButton aria-label="Send symptoms" color="primary" onClick={handleSend} disabled={inputDisabled || !input.trim()}><SendRoundedIcon /></IconButton>
               </Box>
             </Paper>
