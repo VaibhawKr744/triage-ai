@@ -74,6 +74,7 @@ export default function VoiceInputButton({ disabled, onTranscript }: Props) {
           color={listening ? "error" : "primary"}
           onClick={toggleListening}
           disabled={disabled}
+          className={listening ? "mic-listening" : undefined}
         >
           {listening ? <MicOffRoundedIcon /> : <MicRoundedIcon />}
         </IconButton>

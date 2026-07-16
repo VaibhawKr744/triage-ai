@@ -10,7 +10,6 @@ import {
   Container,
   CssBaseline,
   Divider,
-  Fade,
   IconButton,
   Paper,
   Stack,
@@ -18,22 +17,14 @@ import {
   ThemeProvider,
   Toolbar,
   Typography,
-  createTheme,
 } from "@mui/material";
 import HealthAndSafetyRoundedIcon from "@mui/icons-material/HealthAndSafetyRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import VerdictCard from "@/components/VerdictCard";
 import VoiceInputButton from "@/components/VoiceInputButton";
 import { examplePrompts, getEmergencyResult, VERDICT_MARKER, type ChatTurn, type TriageResult } from "@/lib/triage";
-
-const theme = createTheme({
-  palette: {
-    primary: { main: "#1666c5" },
-    background: { default: "#f5f8fc", paper: "#ffffff" },
-  },
-  shape: { borderRadius: 16 },
-  typography: { fontFamily: "var(--font-geist-sans), Arial, sans-serif" },
-});
+import { theme, palette } from "@/lib/theme";
+import { stripMarkdown } from "@/lib/text";
 
 // A verdict is stored in `messages` as a plain assistant turn (prefixed with VERDICT_MARKER)
 // so it's part of the history sent back to the LLM — this lets the user keep chatting after
@@ -51,15 +42,36 @@ const makeVerdictMessage = (result: TriageResult): ChatMessage => ({
   verdict: result,
 });
 
+function TypingDots() {
+  return (
+    <Stack direction="row" spacing={0.5} sx={{ alignItems: "center", py: 0.5, px: 0.25 }}>
+      <span className="typing-dot" />
+      <span className="typing-dot" />
+      <span className="typing-dot" />
+    </Stack>
+  );
+}
+
 export default function Home() {
   const [messages, setMessages] = useState<ChatMessage[]>([makeMessage("assistant", greeting)]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const lastVerdictRef = useRef<HTMLDivElement>(null);
+
+  const lastMessage = messages[messages.length - 1];
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [messages, thinking]);
+    // A verdict card can be taller than the scroll viewport — scrolling to the bottom marker
+    // would leave its top (urgency badge, headline) hidden above the fold. Scroll its own
+    // top edge into view instead; ordinary chat turns keep anchoring to the bottom so new
+    // messages stay visible as they stream in.
+    if (lastMessage?.verdict) {
+      lastVerdictRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [messages, thinking, lastMessage]);
 
   // Streams the model's plain-text reply token-by-token into a live message bubble (call 1,
   // /api/triage-stream), then once the full reply is in, sends it to /api/triage-structure
@@ -164,81 +176,175 @@ export default function Home() {
 
   return (
     <ThemeProvider theme={theme}>
-      <CssBaseline />
-      <Box sx={{ minHeight: "100vh" }}>
-        <AppBar position="static" elevation={0} color="transparent" sx={{ borderBottom: "1px solid #e4eaf2", bgcolor: "rgba(255,255,255,.9)" }}>
+      <CssBaseline enableColorScheme />
+      {/* Fixed-viewport shell: header and hero keep their natural height, the chat panel
+          takes all remaining space, and ONLY the message list scrolls — the input row is
+          always visible without scrolling the page. */}
+      <Box sx={{ height: "100dvh", display: "flex", flexDirection: "column", bgcolor: "transparent" }}>
+        <AppBar position="static" elevation={0} color="transparent" sx={{ borderBottom: `1px solid ${palette.border}`, flexShrink: 0, backdropFilter: "blur(8px)" }}>
           <Toolbar sx={{ maxWidth: 1120, width: "100%", mx: "auto", px: { xs: 2, md: 3 } }}>
-            <Avatar sx={{ bgcolor: "primary.main", width: 36, height: 36, mr: 1.25 }}><HealthAndSafetyRoundedIcon /></Avatar>
-            <Typography variant="h6" sx={{ fontWeight: 750 }}>TriageAI</Typography>
-            <Chip label="Care navigation" size="small" sx={{ ml: 1.5, bgcolor: "#e9f2ff", color: "#1559a5", fontWeight: 600 }} />
+            <Avatar sx={{ bgcolor: palette.accent, color: palette.onAccent, width: 34, height: 34, mr: 1.25 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>
+            <Typography variant="h6" sx={{ fontWeight: 650, letterSpacing: "-0.01em" }}>TriageAI</Typography>
+            <Chip label="Care navigation" size="small" sx={{ ml: 1.5, bgcolor: "rgba(45,212,191,0.12)", color: palette.accent, fontWeight: 600, border: "1px solid rgba(45,212,191,0.25)" }} />
           </Toolbar>
         </AppBar>
 
-        <Container maxWidth="md" sx={{ py: { xs: 3, md: 5 } }}>
-          <Stack spacing={3}>
-            <Box sx={{ textAlign: "center" }}>
-              <Typography variant="h3" sx={{ fontWeight: 750, fontSize: { xs: "2rem", md: "2.6rem" } }}>Find the right care, sooner.</Typography>
-              <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 600, mx: "auto" }}>Describe what you&apos;re experiencing. We&apos;ll help you decide how urgently to seek care and what kind of doctor may be appropriate.</Typography>
+        <Container maxWidth="md" sx={{ py: { xs: 2, md: 2.5 }, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 1.75 }}>
+          <Box sx={{ textAlign: "center", flexShrink: 0 }}>
+            <Typography
+              variant="h3"
+              sx={{ fontSize: { xs: "1.9rem", md: "2.6rem" }, textWrap: "balance" }}
+            >
+              Find the right care,{" "}
+              <Box
+                component="span"
+                sx={{
+                  background: `linear-gradient(100deg, ${palette.accent}, #7dd3fc)`,
+                  WebkitBackgroundClip: "text",
+                  backgroundClip: "text",
+                  color: "transparent",
+                }}
+              >
+                sooner.
+              </Box>
+            </Typography>
+            <Typography sx={{ mt: 0.75, maxWidth: 560, mx: "auto", fontSize: "0.95rem", color: palette.inkMuted }}>
+              Describe what you&apos;re experiencing. We&apos;ll help you decide how urgently to seek care and what kind of doctor may be appropriate.
+            </Typography>
+          </Box>
+
+          <Alert
+            severity="info"
+            variant="outlined"
+            sx={{ flexShrink: 0, py: 0.25, borderColor: palette.border, color: palette.inkMuted, "& .MuiAlert-icon": { color: palette.accent } }}
+          >
+            TriageAI provides care-navigation guidance, not a medical diagnosis. If you believe this is an emergency, call 112 now.
+          </Alert>
+
+          <Paper
+            elevation={0}
+            sx={{
+              flex: 1,
+              minHeight: 0,
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+              border: `1px solid ${palette.border}`,
+              bgcolor: "rgba(18,29,25,0.72)",
+              backdropFilter: "blur(12px)",
+              boxShadow: "0 24px 64px -32px rgba(0,0,0,0.6)",
+            }}
+          >
+            <Box sx={{ p: { xs: 2, sm: 3 }, flex: 1, minHeight: 0, overflowY: "auto" }}>
+              <Stack spacing={2}>
+                {messages.map((message, index) => {
+                  const isLast = index === messages.length - 1;
+                  return (
+                    <div
+                      key={`${message.id}-${message.verdict ? "verdict" : "text"}`}
+                      ref={message.verdict && isLast ? lastVerdictRef : undefined}
+                      className={message.verdict ? "verdict-in" : "message-in"}
+                    >
+                      {message.verdict ? (
+                        <VerdictCard result={message.verdict} onRestart={handleRestart} />
+                      ) : (
+                        <Stack direction="row" spacing={1.25} sx={{ alignItems: "flex-start", justifyContent: message.role === "user" ? "flex-end" : "flex-start" }}>
+                          {message.role === "assistant" && (
+                            <Avatar sx={{ bgcolor: "rgba(45,212,191,0.14)", color: palette.accent, width: 32, height: 32, mt: 0.25 }}>
+                              <HealthAndSafetyRoundedIcon sx={{ fontSize: 18 }} />
+                            </Avatar>
+                          )}
+                          <Paper
+                            elevation={0}
+                            sx={
+                              message.role === "assistant"
+                                ? { p: 1.5, px: 1.75, bgcolor: palette.surfaceRaised, border: `1px solid ${palette.border}`, maxWidth: "82%" }
+                                : {
+                                    p: 1.5,
+                                    px: 1.75,
+                                    background: `linear-gradient(135deg, ${palette.accentDeep}, ${palette.accent})`,
+                                    color: palette.onAccent,
+                                    maxWidth: "82%",
+                                  }
+                            }
+                          >
+                            {message.text ? (
+                              <Typography variant="body2" sx={{ whiteSpace: "pre-line", fontWeight: message.role === "user" ? 550 : 400 }}>
+                                {message.role === "assistant" ? stripMarkdown(message.text) : message.text}
+                              </Typography>
+                            ) : (
+                              <TypingDots />
+                            )}
+                          </Paper>
+                        </Stack>
+                      )}
+                    </div>
+                  );
+                })}
+                <div ref={bottomRef} />
+              </Stack>
             </Box>
-
-            <Alert severity="info" variant="outlined">TriageAI provides care-navigation guidance, not a medical diagnosis. If you believe this is an emergency, call 112 now.</Alert>
-
-            <Paper elevation={0} sx={{ border: "1px solid #e2e9f1", overflow: "hidden" }}>
-              <Box sx={{ p: { xs: 2, sm: 3 }, minHeight: 280, maxHeight: 420, overflowY: "auto" }}>
-                <Stack spacing={2}>
-                  {messages.map((message) => (
-                    <Fade key={`${message.id}-${message.verdict ? "verdict" : "text"}`} in timeout={450}>
-                      <div>
-                        {message.verdict ? (
-                          <VerdictCard result={message.verdict} onRestart={handleRestart} />
-                        ) : (
-                          <Stack direction="row" spacing={1.25} sx={{ alignItems: "flex-start", justifyContent: message.role === "user" ? "flex-end" : "flex-start" }}>
-                            {message.role === "assistant" && <Avatar sx={{ bgcolor: "#e9f2ff", color: "primary.main", width: 34, height: 34 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>}
-                            <Paper
-                              variant={message.role === "assistant" ? "outlined" : "elevation"}
-                              elevation={0}
-                              sx={message.role === "assistant"
-                                ? { p: 1.5, borderColor: "#dce8f6", bgcolor: "#f8fbff", maxWidth: "82%" }
-                                : { p: 1.5, bgcolor: "primary.main", color: "primary.contrastText", maxWidth: "82%" }}
-                            >
-                              {message.text ? (
-                                <Typography variant="body2">{message.text}</Typography>
-                              ) : (
-                                <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>Thinking…</Typography>
-                              )}
-                            </Paper>
-                          </Stack>
-                        )}
-                      </div>
-                    </Fade>
-                  ))}
-                  <div ref={bottomRef} />
-                </Stack>
+            <Divider sx={{ borderColor: palette.border }} />
+            {messages.length === 1 && (
+              <Box sx={{ px: 1.5, pt: 1.5, display: "flex", gap: 1, flexWrap: "wrap", flexShrink: 0 }}>
+                {examplePrompts.map((prompt) => (
+                  <Chip
+                    key={prompt}
+                    label={prompt}
+                    size="small"
+                    variant="outlined"
+                    onClick={() => setInput(prompt)}
+                    sx={{
+                      cursor: "pointer",
+                      borderColor: palette.border,
+                      color: palette.inkMuted,
+                      transition: "all 160ms ease",
+                      "&:hover": { borderColor: palette.borderBright, color: palette.ink, bgcolor: "rgba(45,212,191,0.08)" },
+                    }}
+                  />
+                ))}
               </Box>
-              <Divider />
-              {messages.length === 1 && (
-                <Box sx={{ px: 1.5, pt: 1.5, display: "flex", gap: 1, flexWrap: "wrap" }}>
-                  {examplePrompts.map((prompt) => (
-                    <Chip key={prompt} label={prompt} size="small" variant="outlined" onClick={() => setInput(prompt)} sx={{ cursor: "pointer" }} />
-                  ))}
-                </Box>
-              )}
-              <Box sx={{ p: 1.5, display: "flex", gap: 1, alignItems: "center" }}>
-                <TextField
-                  fullWidth
-                  placeholder={hasVerdict ? "Something missing or not quite right? Add more detail here…" : "Example: I've had a sore throat and fever for two days..."}
-                  value={input}
-                  disabled={inputDisabled}
-                  onChange={(event) => setInput(event.target.value)}
-                  onKeyDown={(event) => { if (event.key === "Enter") handleSend(); }}
-                />
-                <VoiceInputButton disabled={inputDisabled} onTranscript={(text) => setInput((prev) => (prev ? `${prev} ${text}` : text))} />
-                <IconButton aria-label="Send symptoms" color="primary" onClick={handleSend} disabled={inputDisabled || !input.trim()}><SendRoundedIcon /></IconButton>
-              </Box>
-            </Paper>
+            )}
+            <Box sx={{ p: 1.5, display: "flex", gap: 1, alignItems: "center", flexShrink: 0 }}>
+              <TextField
+                fullWidth
+                size="small"
+                placeholder={hasVerdict ? "Something missing or not quite right? Add more detail here…" : "Example: I've had a sore throat and fever for two days..."}
+                value={input}
+                disabled={inputDisabled}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => { if (event.key === "Enter") handleSend(); }}
+                sx={{
+                  "& .MuiOutlinedInput-root": {
+                    borderRadius: 999,
+                    bgcolor: palette.surfaceRaised,
+                    "& fieldset": { borderColor: palette.border },
+                    "&:hover fieldset": { borderColor: palette.borderBright },
+                    "&.Mui-focused fieldset": { borderColor: palette.accent },
+                  },
+                }}
+              />
+              <VoiceInputButton disabled={inputDisabled} onTranscript={(text) => setInput((prev) => (prev ? `${prev} ${text}` : text))} />
+              <IconButton
+                aria-label="Send symptoms"
+                onClick={handleSend}
+                disabled={inputDisabled || !input.trim()}
+                sx={{
+                  bgcolor: palette.accent,
+                  color: palette.onAccent,
+                  transition: "all 160ms ease",
+                  "&:hover": { bgcolor: "#5eead4", transform: "scale(1.06)" },
+                  "&.Mui-disabled": { bgcolor: "rgba(45,212,191,0.16)", color: "rgba(238,245,242,0.3)" },
+                }}
+              >
+                <SendRoundedIcon fontSize="small" />
+              </IconButton>
+            </Box>
+          </Paper>
 
-            <Typography variant="caption" color="text.secondary" sx={{ textAlign: "center" }}>Your privacy matters — don&apos;t enter personally identifying details.</Typography>
-          </Stack>
+          <Typography variant="caption" sx={{ textAlign: "center", flexShrink: 0, color: palette.inkMuted }}>
+            Your privacy matters — don&apos;t enter personally identifying details.
+          </Typography>
         </Container>
       </Box>
     </ThemeProvider>

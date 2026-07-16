@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Alert, Box, Button, Chip, CircularProgress, Link as MuiLink, List, ListItem, Paper, Rating, Stack, Typography } from "@mui/material";
 import LocalHospitalOutlinedIcon from "@mui/icons-material/LocalHospitalOutlined";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
+import { palette } from "@/lib/theme";
 import type { Doctor } from "@/lib/triage";
 
 type Status = "idle" | "locating" | "loading" | "error" | "done";
@@ -93,7 +94,20 @@ export default function DoctorList({ specialist }: { specialist: string }) {
       <List sx={{ p: 0 }}>
         {doctors.map((doctor) => (
           <ListItem key={doctor.placeId} disableGutters sx={{ display: "block", py: 1 }}>
-            <Paper variant="outlined" sx={{ p: 1.5 }}>
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 1.5,
+                borderColor: palette.border,
+                bgcolor: palette.surfaceRaised,
+                transition: "transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease",
+                "&:hover": {
+                  transform: "translateY(-2px)",
+                  borderColor: palette.borderBright,
+                  boxShadow: "0 10px 28px -14px rgba(0,0,0,0.5)",
+                },
+              }}
+            >
               <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "flex-start", gap: 1 }}>
                 <Box>
                   <Typography variant="body2" sx={{ fontWeight: 650 }}>{doctor.name}</Typography>
@@ -102,7 +116,7 @@ export default function DoctorList({ specialist }: { specialist: string }) {
                     {doctor.rating !== null && (
                       <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
                         <Rating value={doctor.rating} precision={0.1} size="small" readOnly />
-                        <Typography variant="caption" color="text.secondary">
+                        <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: "tabular-nums" }}>
                           {doctor.rating.toFixed(1)}{doctor.userRatingCount ? ` (${doctor.userRatingCount})` : ""}
                         </Typography>
                       </Stack>
