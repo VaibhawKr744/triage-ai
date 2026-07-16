@@ -23,6 +23,7 @@ import {
 import HealthAndSafetyRoundedIcon from "@mui/icons-material/HealthAndSafetyRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import VerdictCard from "@/components/VerdictCard";
+import VoiceInputButton from "@/components/VoiceInputButton";
 import { examplePrompts, getEmergencyResult, VERDICT_MARKER, type ChatTurn, type TriageResult } from "@/lib/triage";
 
 const theme = createTheme({
@@ -231,6 +232,7 @@ export default function Home() {
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => { if (event.key === "Enter") handleSend(); }}
                 />
+                <VoiceInputButton disabled={inputDisabled} onTranscript={(text) => setInput((prev) => (prev ? `${prev} ${text}` : text))} />
                 <IconButton aria-label="Send symptoms" color="primary" onClick={handleSend} disabled={inputDisabled || !input.trim()}><SendRoundedIcon /></IconButton>
               </Box>
             </Paper>
