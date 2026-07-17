@@ -47,6 +47,9 @@ export const doctorSchema = z.object({
   userRatingCount: z.number().nullable(),
   isOpenNow: z.boolean().nullable(),
   mapsUrl: z.string(),
+  // Straight-line distance from the user's location, computed server-side from the place's
+  // coordinates (null if Places didn't return a location for this result).
+  distanceKm: z.number().nullable(),
 });
 export type Doctor = z.infer<typeof doctorSchema>;
 

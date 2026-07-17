@@ -18,6 +18,7 @@ const placeResultSchema = z.object({
   userRatingCount: z.number().optional(),
   currentOpeningHours: z.object({ openNow: z.boolean().optional() }).optional(),
   googleMapsUri: z.string().optional(),
+  location: z.object({ latitude: z.number(), longitude: z.number() }).optional(),
 });
 const placesResponseSchema = z.object({ places: z.array(placeResultSchema).optional() });
 
@@ -29,9 +30,22 @@ const FIELD_MASK = [
   "places.userRatingCount",
   "places.currentOpeningHours.openNow",
   "places.googleMapsUri",
+  "places.location",
 ].join(",");
 
 const REQUEST_TIMEOUT_MS = 10_000;
+
+// Straight-line (haversine) distance. Not driving distance — that would need the paid
+// Routes API per result pair; crow-flies is close enough to rank "which clinic is nearest".
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 export async function POST(request: Request) {
   const body = requestSchema.safeParse(await request.json());
@@ -62,6 +76,9 @@ export async function POST(request: Request) {
         // locationBias (not locationRestriction) lets nearby-but-outside-radius results
         // still appear, ranked lower — better recall for sparser areas.
         locationBias: { circle: { center: { latitude, longitude }, radius: 10_000 } },
+        // Ask Google for the nearest matches up front; we still sort by computed distance
+        // afterwards since rankPreference is a ranking hint, not a guarantee.
+        rankPreference: "DISTANCE",
         maxResultCount: 8,
       }),
     });
@@ -89,8 +106,14 @@ export async function POST(request: Request) {
         userRatingCount: place.userRatingCount ?? null,
         isOpenNow: place.currentOpeningHours?.openNow ?? null,
         mapsUrl: place.googleMapsUri ?? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.displayName?.text ?? specialist)}`,
+        distanceKm: place.location
+          ? Math.round(haversineKm(latitude, longitude, place.location.latitude, place.location.longitude) * 10) / 10
+          : null,
       }),
     );
+
+    // Nearest first; results without a location sink to the end.
+    doctors.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
 
     console.log(`[doctors] success, ${doctors.length} result(s)`);
     return NextResponse.json(doctors);
