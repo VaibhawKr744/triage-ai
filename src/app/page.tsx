@@ -6,6 +6,7 @@ import {
   AppBar,
   Avatar,
   Box,
+  Button,
   Chip,
   Container,
   CssBaseline,
@@ -20,6 +21,8 @@ import {
 } from "@mui/material";
 import HealthAndSafetyRoundedIcon from "@mui/icons-material/HealthAndSafetyRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
+import AccessibilityNewRoundedIcon from "@mui/icons-material/AccessibilityNewRounded";
+import BodyMapDialog from "@/components/BodyMapDialog";
 import VerdictCard from "@/components/VerdictCard";
 import VoiceInputButton from "@/components/VoiceInputButton";
 import { examplePrompts, getEmergencyResult, VERDICT_MARKER, type ChatTurn, type TriageResult } from "@/lib/triage";
@@ -56,6 +59,7 @@ export default function Home() {
   const [messages, setMessages] = useState<ChatMessage[]>([makeMessage("assistant", greeting)]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
+  const [bodyMapOpen, setBodyMapOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const lastVerdictRef = useRef<HTMLDivElement>(null);
 
@@ -286,7 +290,35 @@ export default function Home() {
             </Box>
             <Divider sx={{ borderColor: palette.border }} />
             {messages.length === 1 && (
-              <Box sx={{ px: 1.5, pt: 1.5, display: "flex", gap: 1, flexWrap: "wrap", flexShrink: 0 }}>
+              <Box sx={{ px: 1.5, pt: 1.5, flexShrink: 0 }}>
+                <Button
+                  onClick={() => setBodyMapOpen(true)}
+                  startIcon={<AccessibilityNewRoundedIcon />}
+                  sx={{
+                    borderRadius: 999,
+                    px: 2,
+                    py: 0.75,
+                    fontWeight: 650,
+                    textTransform: "none",
+                    color: palette.accent,
+                    bgcolor: "rgba(45,212,191,0.10)",
+                    border: "1px solid rgba(45,212,191,0.35)",
+                    boxShadow: "0 0 18px -6px rgba(45,212,191,0.45)",
+                    transition: "all 180ms ease",
+                    "&:hover": {
+                      bgcolor: "rgba(45,212,191,0.18)",
+                      borderColor: palette.accent,
+                      boxShadow: "0 0 24px -4px rgba(45,212,191,0.6)",
+                      transform: "translateY(-1px)",
+                    },
+                  }}
+                >
+                  Not sure how to describe it? Point to where it hurts
+                </Button>
+              </Box>
+            )}
+            {messages.length === 1 && (
+              <Box sx={{ px: 1.5, pt: 1, display: "flex", gap: 1, flexWrap: "wrap", flexShrink: 0 }}>
                 {examplePrompts.map((prompt) => (
                   <Chip
                     key={prompt}
@@ -324,6 +356,14 @@ export default function Home() {
                   },
                 }}
               />
+              <IconButton
+                aria-label="Point to where it hurts"
+                onClick={() => setBodyMapOpen(true)}
+                disabled={inputDisabled}
+                sx={{ color: palette.accent, "&:hover": { bgcolor: "rgba(45,212,191,0.1)" } }}
+              >
+                <AccessibilityNewRoundedIcon />
+              </IconButton>
               <VoiceInputButton disabled={inputDisabled} onTranscript={(text) => setInput((prev) => (prev ? `${prev} ${text}` : text))} />
               <IconButton
                 aria-label="Send symptoms"
@@ -347,6 +387,12 @@ export default function Home() {
           </Typography>
         </Container>
       </Box>
+
+      <BodyMapDialog
+        open={bodyMapOpen}
+        onClose={() => setBodyMapOpen(false)}
+        onSelect={(phrase) => setInput((prev) => (prev ? `${prev} ${phrase}` : `${phrase} `))}
+      />
     </ThemeProvider>
   );
 }
