@@ -23,6 +23,7 @@ import HealthAndSafetyRoundedIcon from "@mui/icons-material/HealthAndSafetyRound
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import AccessibilityNewRoundedIcon from "@mui/icons-material/AccessibilityNewRounded";
 import BodyMapDialog from "@/components/BodyMapDialog";
+import TriageReport from "@/components/TriageReport";
 import VerdictCard from "@/components/VerdictCard";
 import VoiceInputButton from "@/components/VoiceInputButton";
 import { examplePrompts, getEmergencyResult, VERDICT_MARKER, type ChatTurn, type TriageResult } from "@/lib/triage";
@@ -60,7 +61,22 @@ export default function Home() {
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [bodyMapOpen, setBodyMapOpen] = useState(false);
+  const [report, setReport] = useState<{ result: TriageResult; symptoms: string[] } | null>(null);
+
+  // Builds the printable report for one verdict: that verdict plus everything the user said
+  // before it (their own words are what a doctor actually wants to see), then opens the
+  // browser's print dialog — "Save as PDF" gives a clean one-tap document, no PDF library.
+  function handleShare(verdictId: number) {
+    const verdictIndex = messages.findIndex((m) => m.id === verdictId);
+    const verdictMessage = messages[verdictIndex];
+    if (!verdictMessage?.verdict) return;
+    const symptoms = messages.slice(0, verdictIndex).filter((m) => m.role === "user").map((m) => m.text);
+    setReport({ result: verdictMessage.verdict, symptoms });
+    // Let React render the report into the DOM before the print dialog snapshots the page.
+    setTimeout(() => window.print(), 60);
+  }
   const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const lastVerdictRef = useRef<HTMLDivElement>(null);
 
   const lastMessage = messages[messages.length - 1];
@@ -76,6 +92,12 @@ export default function Home() {
       bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, [messages, thinking, lastMessage]);
+
+  useEffect(() => {
+    // The input is disabled while a reply is in flight, which makes the browser drop focus —
+    // without this, the user has to click back into the field after every single reply.
+    if (!thinking) inputRef.current?.focus();
+  }, [thinking]);
 
   // Streams the model's plain-text reply token-by-token into a live message bubble (call 1,
   // /api/triage-stream), then once the full reply is in, sends it to /api/triage-structure
@@ -184,7 +206,7 @@ export default function Home() {
       {/* Fixed-viewport shell: header and hero keep their natural height, the chat panel
           takes all remaining space, and ONLY the message list scrolls — the input row is
           always visible without scrolling the page. */}
-      <Box sx={{ height: "100dvh", display: "flex", flexDirection: "column", bgcolor: "transparent" }}>
+      <Box className="app-shell" sx={{ height: "100dvh", display: "flex", flexDirection: "column", bgcolor: "transparent" }}>
         <AppBar position="static" elevation={0} color="transparent" sx={{ borderBottom: `1px solid ${palette.border}`, flexShrink: 0, backdropFilter: "blur(8px)" }}>
           <Toolbar sx={{ maxWidth: 1120, width: "100%", mx: "auto", px: { xs: 2, md: 3 } }}>
             <Avatar sx={{ bgcolor: palette.accent, color: palette.onAccent, width: 34, height: 34, mr: 1.25 }}><HealthAndSafetyRoundedIcon fontSize="small" /></Avatar>
@@ -250,7 +272,7 @@ export default function Home() {
                       className={message.verdict ? "verdict-in" : "message-in"}
                     >
                       {message.verdict ? (
-                        <VerdictCard result={message.verdict} onRestart={handleRestart} />
+                        <VerdictCard result={message.verdict} onRestart={handleRestart} onShare={() => handleShare(message.id)} />
                       ) : (
                         <Stack direction="row" spacing={1.25} sx={{ alignItems: "flex-start", justifyContent: message.role === "user" ? "flex-end" : "flex-start" }}>
                           {message.role === "assistant" && (
@@ -325,7 +347,7 @@ export default function Home() {
                     label={prompt}
                     size="small"
                     variant="outlined"
-                    onClick={() => setInput(prompt)}
+                    onClick={() => { setInput(prompt); inputRef.current?.focus(); }}
                     sx={{
                       cursor: "pointer",
                       borderColor: palette.border,
@@ -341,6 +363,7 @@ export default function Home() {
               <TextField
                 fullWidth
                 size="small"
+                inputRef={inputRef}
                 placeholder={hasVerdict ? "Something missing or not quite right? Add more detail here…" : "Example: I've had a sore throat and fever for two days..."}
                 value={input}
                 disabled={inputDisabled}
@@ -391,8 +414,15 @@ export default function Home() {
       <BodyMapDialog
         open={bodyMapOpen}
         onClose={() => setBodyMapOpen(false)}
-        onSelect={(phrase) => setInput((prev) => (prev ? `${prev} ${phrase}` : `${phrase} `))}
+        onSelect={(phrase) => {
+          setInput((prev) => (prev ? `${prev} ${phrase}` : `${phrase} `));
+          // MUI's dialog restores focus to its trigger button on close — refocus the input
+          // after that happens so the user can immediately refine the phrase and hit Enter.
+          setTimeout(() => inputRef.current?.focus(), 120);
+        }}
       />
+
+      {report && <TriageReport result={report.result} reportedSymptoms={report.symptoms} generatedAt={new Date()} />}
     </ThemeProvider>
   );
 }

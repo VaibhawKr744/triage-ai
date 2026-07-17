@@ -79,6 +79,13 @@ body {
   animation: emergency-glow 2.4s ease-in-out infinite;
 }
 
+/* When printing (Save as PDF), hide the dark app entirely — the print-only TriageReport
+   component (white clinical document) becomes the sole page content. */
+@media print {
+  body { background: #fff; }
+  .app-shell { display: none !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .message-in, .verdict-in, .stage-in, .typing-dot, .mic-listening, .emergency-glow {
     animation: none;
