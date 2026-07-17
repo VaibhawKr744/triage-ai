@@ -4,6 +4,7 @@ import { Alert, Box, Chip, Divider, List, ListItem, ListItemIcon, ListItemText, 
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import LocalHospitalOutlinedIcon from "@mui/icons-material/LocalHospitalOutlined";
 import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
+import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import DoctorList from "@/components/DoctorList";
 import { palette } from "@/lib/theme";
 import { stripMarkdown } from "@/lib/text";
@@ -23,9 +24,9 @@ const urgencyStyles: Record<Urgency, { label: string; color: string; bgcolor: st
 // a considered assessment landing rather than a data dump appearing in one frame.
 const stageDelay = (step: number) => ({ animationDelay: `${140 + step * 130}ms` });
 
-type Props = { result: TriageResult; onRestart: () => void };
+type Props = { result: TriageResult; onRestart: () => void; onShare?: () => void };
 
-export default function VerdictCard({ result, onRestart }: Props) {
+export default function VerdictCard({ result, onRestart, onShare }: Props) {
   const urgency = urgencyStyles[result.urgency];
   const isEmergency = result.urgency === "emergency";
 
@@ -88,6 +89,16 @@ export default function VerdictCard({ result, onRestart }: Props) {
             <DoctorList specialist={isEmergency ? "Emergency room / hospital" : (result.specialist ?? "General physician")} />
           </Box>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mt: 2 }}>
+            {onShare && (
+              <Button
+                variant="contained"
+                startIcon={<IosShareRoundedIcon />}
+                onClick={onShare}
+                sx={{ bgcolor: palette.accent, color: palette.onAccent, fontWeight: 650, "&:hover": { bgcolor: "#5eead4" } }}
+              >
+                Save report for your doctor
+              </Button>
+            )}
             <Button variant="outlined" startIcon={<ReplayRoundedIcon />} onClick={onRestart} sx={{ borderColor: palette.border, color: palette.accent }}>
               Start over
             </Button>
