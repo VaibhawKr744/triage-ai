@@ -15,9 +15,10 @@ type Slide = { eyebrow: string; title: string; points?: string[]; footer?: strin
 const slides: Slide[] = [
   {
     eyebrow: "NamasteDev Hackathon 2026 — solo build",
-    title: "TriageAI — Find the right care, sooner.",
+    title: "TriageAI — an AI health assistant that tells you how serious your symptoms are, and which doctor to see.",
     points: [
-      "AI care navigation: how urgent is it, which doctor to see, and who's nearby",
+      "Describe any health symptom in plain language — a rash, chest pain, a week-old cough",
+      "Get a clear answer: how urgent it is, the right specialist, and real doctors near you",
       "Live at triage-ai-ochre.vercel.app",
     ],
     image: "/pitch/landing.png",
@@ -31,6 +32,8 @@ const slides: Slide[] = [
       "Search results terrify, general chatbots ramble — neither ends in a decision",
       "Especially costly where specialist access means long trips and lost wages",
     ],
+    image: "/pitch/chat.png",
+    imageAlt: "Symptom conversation with clarifying questions",
   },
   {
     eyebrow: "The solution",
