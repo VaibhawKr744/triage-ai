@@ -10,7 +10,7 @@ import { palette } from "@/lib/theme";
 // The pitch deck, shipped as part of the app itself — publicly accessible at /pitch on the
 // same Vercel deployment, no external slides host needed. Arrow keys / buttons to navigate.
 
-type Slide = { eyebrow: string; title: string; points?: string[]; footer?: string };
+type Slide = { eyebrow: string; title: string; points?: string[]; footer?: string; image?: string; imageAlt?: string };
 
 const slides: Slide[] = [
   {
@@ -20,6 +20,8 @@ const slides: Slide[] = [
       "AI care navigation: how urgent is it, which doctor to see, and who's nearby",
       "Live at triage-ai-ochre.vercel.app",
     ],
+    image: "/pitch/landing.png",
+    imageAlt: "TriageAI landing page",
   },
   {
     eyebrow: "The problem",
@@ -38,6 +40,8 @@ const slides: Slide[] = [
       "Focused follow-up questions — then a structured verdict: urgency, specialist, red flags, next step",
       "Real nearby doctors for that speciality, sorted by distance, with a printable summary for the clinic",
     ],
+    image: "/pitch/verdict.png",
+    imageAlt: "Structured verdict card with urgency, specialist, and guidance",
   },
   {
     eyebrow: "Safety by design",
@@ -47,6 +51,8 @@ const slides: Slide[] = [
       "Minimum 3 / maximum 10 questions, counted server-side with corrective retries — no snap verdicts, no endless loops",
       "The streamed reply and the verdict card come from the same text — they can never disagree",
     ],
+    image: "/pitch/emergency.png",
+    imageAlt: "Instant emergency escalation card",
   },
   {
     eyebrow: "Under the hood",
@@ -56,6 +62,8 @@ const slides: Slide[] = [
       "Call 2 classifies that exact text into a Zod-validated verdict JSON",
       "Google Places (New) for distance-ranked doctors · Web Speech API for voice · print-to-PDF report with zero PDF libraries",
     ],
+    image: "/pitch/doctors.png",
+    imageAlt: "Nearby hospitals sorted by distance",
   },
   {
     eyebrow: "Next.js 16 · TypeScript · MUI · Groq · Google Places · Vercel",
@@ -66,6 +74,8 @@ const slides: Slide[] = [
       "Built solo in 5 days — every feature in this deck is live today",
     ],
     footer: "TriageAI provides care-navigation guidance, not a medical diagnosis.",
+    image: "/pitch/bodymap.png",
+    imageAlt: "Body map symptom picker",
   },
 ];
 
@@ -104,23 +114,47 @@ export default function PitchDeck() {
         <Chip label="Pitch" size="small" sx={{ bgcolor: "rgba(45,212,191,0.12)", color: palette.accent, fontWeight: 600 }} />
       </Stack>
 
-      <Box key={index} className="message-in" sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "center", px: { xs: 4, md: 12 }, maxWidth: 1000 }}>
-        <Typography sx={{ color: palette.accent, fontWeight: 650, letterSpacing: "0.08em", textTransform: "uppercase", fontSize: "0.8rem", mb: 2 }}>
-          {slide.eyebrow}
-        </Typography>
-        <Typography sx={{ fontWeight: 700, letterSpacing: "-0.02em", fontSize: { xs: "1.9rem", md: "2.8rem" }, lineHeight: 1.15, textWrap: "balance", mb: 3 }}>
-          {slide.title}
-        </Typography>
-        {slide.points?.map((point) => (
-          <Stack key={point} direction="row" spacing={1.5} sx={{ alignItems: "flex-start", mb: 1.5 }}>
-            <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: palette.accent, mt: 1.1, flexShrink: 0 }} />
-            <Typography sx={{ fontSize: { xs: "1rem", md: "1.15rem" }, color: palette.inkMuted }}>{point}</Typography>
-          </Stack>
-        ))}
-        {slide.footer && (
-          <Typography sx={{ mt: 4, fontSize: "0.85rem", color: palette.inkMuted, opacity: 0.7 }}>{slide.footer}</Typography>
+      <Stack
+        key={index}
+        className="message-in"
+        direction={{ xs: "column", md: "row" }}
+        spacing={{ xs: 3, md: 6 }}
+        sx={{ flex: 1, minHeight: 0, alignItems: "center", px: { xs: 4, md: 8 }, overflow: "hidden" }}
+      >
+        <Box sx={{ flex: 1, minWidth: 0, maxWidth: 640 }}>
+          <Typography sx={{ color: palette.accent, fontWeight: 650, letterSpacing: "0.08em", textTransform: "uppercase", fontSize: "0.8rem", mb: 2 }}>
+            {slide.eyebrow}
+          </Typography>
+          <Typography sx={{ fontWeight: 700, letterSpacing: "-0.02em", fontSize: { xs: "1.7rem", md: "2.4rem" }, lineHeight: 1.15, textWrap: "balance", mb: 3 }}>
+            {slide.title}
+          </Typography>
+          {slide.points?.map((point) => (
+            <Stack key={point} direction="row" spacing={1.5} sx={{ alignItems: "flex-start", mb: 1.5 }}>
+              <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: palette.accent, mt: 1.1, flexShrink: 0 }} />
+              <Typography sx={{ fontSize: { xs: "0.95rem", md: "1.1rem" }, color: palette.inkMuted }}>{point}</Typography>
+            </Stack>
+          ))}
+          {slide.footer && (
+            <Typography sx={{ mt: 4, fontSize: "0.85rem", color: palette.inkMuted, opacity: 0.7 }}>{slide.footer}</Typography>
+          )}
+        </Box>
+        {slide.image && (
+          <Box sx={{ flex: 1, minWidth: 0, display: { xs: "none", sm: "flex" }, justifyContent: "center", alignItems: "center", maxHeight: "100%" }}>
+            <Box
+              component="img"
+              src={slide.image}
+              alt={slide.imageAlt ?? slide.title}
+              sx={{
+                maxWidth: "100%",
+                maxHeight: "62vh",
+                borderRadius: 3,
+                border: `1px solid ${palette.border}`,
+                boxShadow: "0 24px 64px -24px rgba(0,0,0,0.6), 0 0 32px -16px rgba(45,212,191,0.35)",
+              }}
+            />
+          </Box>
         )}
-      </Box>
+      </Stack>
 
       <Stack direction="row" spacing={2} sx={{ alignItems: "center", justifyContent: "center", p: 3, flexShrink: 0 }}>
         <IconButton onClick={() => go(-1)} disabled={index === 0} sx={{ color: palette.accent, border: `1px solid ${palette.border}` }}>
